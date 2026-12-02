@@ -1,0 +1,1475 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Tanque Cheio BH — Postos, Rotas e Avaliações</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Fonte Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  
+  <!-- Leaflet CSS & JS (API Gratuita OpenStreetMap - ativada apenas ao traçar rota) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Phosphor Icons -->
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            petrol: {
+              800: '#16324F',
+              900: '#0D2137',
+              950: '#081524',
+            },
+            fuel: {
+              400: '#FBBF24',
+              500: '#F59E0B',
+              600: '#EA580C',
+              700: '#C2410C',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #081524;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+
+    /* Esconder scrollbar em chips horizontais mantendo fluidez no polegar */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Mapa Leaflet na tela dedicada de Rota */
+    #bh-route-map {
+      width: 100%;
+      height: 100%;
+      z-index: 10;
+    }
+
+    /* Marcador da localização do motorista em BH */
+    .user-pulse {
+      width: 20px;
+      height: 20px;
+      background: #2563eb;
+      border: 3px solid #ffffff;
+      border-radius: 50%;
+      box-shadow: 0 0 0 8px rgba(37, 99, 235, 0.28);
+      animation: pulseRing 2s infinite;
+    }
+    @keyframes pulseRing {
+      0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.55); }
+      70% { box-shadow: 0 0 0 14px rgba(37, 99, 235, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+    }
+
+    /* Animações de transição suave */
+    @keyframes slideUpSheet {
+      from { transform: translateY(100%); opacity: 0.4; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .animate-sheet {
+      animation: slideUpSheet 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes slideInRight {
+      from { transform: translateX(100%); }
+      to { transform: translateX(0); }
+    }
+    .animate-route-screen {
+      animation: slideInRight 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Linha de rota animada no Leaflet */
+    .animated-route-line {
+      stroke-dasharray: 10, 10;
+      animation: dashFlow 1.2s linear infinite;
+    }
+    @keyframes dashFlow {
+      to { stroke-dashoffset: -20; }
+    }
+
+    /* ===================================================================== */
+    /* ACESSIBILIDADE UX: MODO ESCURO (DIREÇÃO NOTURNA) & ESCALA DE FONTE    */
+    /* ===================================================================== */
+    html.font-large { font-size: 18px; }
+    html.font-xlarge { font-size: 20px; }
+
+    html.dark-theme #app-shell {
+      background-color: #081524;
+      color: #f1f5f9;
+    }
+    html.dark-theme #home-screen main,
+    html.dark-theme #chat-messages {
+      background-color: #081524;
+    }
+    html.dark-theme .bg-white {
+      background-color: #0f253c !important;
+      color: #f1f5f9 !important;
+    }
+    html.dark-theme .bg-white\/95 {
+      background-color: rgba(15, 37, 60, 0.96) !important;
+    }
+    html.dark-theme .bg-slate-50 {
+      background-color: #16324F !important;
+    }
+    html.dark-theme .bg-slate-100 {
+      background-color: #132b45 !important;
+      color: #e2e8f0 !important;
+    }
+    html.dark-theme .border-slate-100,
+    html.dark-theme .border-slate-200,
+    html.dark-theme .border-slate-200\/90,
+    html.dark-theme .border-slate-200\/80 {
+      border-color: #23456b !important;
+    }
+    html.dark-theme .text-slate-900,
+    html.dark-theme .text-slate-800,
+    html.dark-theme .text-petrol-900 {
+      color: #f8fafc !important;
+    }
+    html.dark-theme .text-slate-700,
+    html.dark-theme .text-slate-600 {
+      color: #cbd5e1 !important;
+    }
+    html.dark-theme .text-slate-500,
+    html.dark-theme .text-slate-400 {
+      color: #94a3b8 !important;
+    }
+    html.dark-theme .rtab-btn:not(.active) {
+      background-color: #16324F !important;
+      color: #e2e8f0 !important;
+    }
+    html.dark-theme .rtab-btn.active {
+      background-color: #F59E0B !important;
+      color: #081524 !important;
+    }
+    html.dark-theme .bg-amber-50 {
+      background-color: rgba(245, 158, 11, 0.16) !important;
+      color: #fde68a !important;
+    }
+    html.dark-theme .text-amber-900,
+    html.dark-theme .text-amber-950 {
+      color: #fde68a !important;
+    }
+    html.dark-theme .text-emerald-700,
+    html.dark-theme .text-emerald-800 {
+      color: #34d399 !important;
+    }
+    html.dark-theme .bg-emerald-50 {
+      background-color: rgba(16, 185, 129, 0.15) !important;
+    }
+    html.dark-theme .corridor-pill.active {
+      background-color: #F59E0B !important;
+      color: #081524 !important;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex justify-center bg-petrol-950">
+
+  <!-- ===================================================================== -->
+  <!-- CONTAINER MOBILE-FIRST                                                -->
+  <!-- ===================================================================== -->
+  <div id="app-shell" class="w-full max-w-[480px] h-[100dvh] bg-slate-100 flex flex-col relative overflow-hidden shadow-2xl sm:border-x sm:border-slate-800">
+
+    <!-- Toast de Feedback Rápido -->
+    <div id="toast-box" class="fixed top-4 left-1/2 -translate-x-1/2 z-[70] w-[92%] max-w-[430px] space-y-2 pointer-events-none"></div>
+
+    <!-- =================================================================== -->
+    <!-- TELA 1: INÍCIO (LISTA LIMPA, RANKINGS, CORREDORES DE BH & GALÕES)    -->
+    <!-- =================================================================== -->
+    <div id="home-screen" class="flex-1 flex flex-col overflow-hidden">
+      
+      <!-- Cabeçalho Compacto Mobile-First -->
+      <header class="bg-petrol-900 text-white px-4 pt-3.5 pb-3 shadow-lg shrink-0 z-20">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-fuel-400 to-fuel-600 text-petrol-950 flex items-center justify-center shadow-md shrink-0">
+              <i class="ph-fill ph-gas-pump text-2xl"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <h1 class="text-base font-black tracking-tight text-white truncate">Tanque Cheio</h1>
+                <span class="px-1.5 py-0.5 rounded-md bg-fuel-500/20 border border-fuel-400/40 text-fuel-400 text-[10px] font-extrabold">BH</span>
+              </div>
+              <p class="text-[11px] text-slate-300 truncate">Belo Horizonte • Avaliação rápida</p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="openFilterModal()" class="relative h-10 px-3 rounded-xl bg-petrol-800 hover:bg-petrol-800/80 border border-slate-700 text-white text-xs font-bold flex items-center gap-1.5 transition active:scale-95">
+              <i class="ph ph-sliders-horizontal text-base text-fuel-400"></i>
+              <span>Filtros</span>
+              <span id="filter-badge" class="hidden w-5 h-5 rounded-full bg-fuel-500 text-petrol-950 text-[10px] font-black items-center justify-center">0</span>
+            </button>
+            <button onclick="openLoginModal()" class="h-10 px-3 rounded-xl bg-fuel-500 hover:bg-fuel-400 text-petrol-950 text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition active:scale-95">
+              <i class="ph-fill ph-user-circle text-base"></i>
+              <span id="header-auth-label">Entrar</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Barra de Busca Direta -->
+        <div class="relative">
+          <i class="ph ph-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-base"></i>
+          <input
+            type="text"
+            id="search-input"
+            oninput="handleSearchInput()"
+            placeholder="Buscar posto, bairro ou avenida de BH..."
+            class="w-full h-11 pl-10 pr-9 rounded-2xl bg-petrol-950/90 border border-slate-700/80 text-white placeholder-slate-400 text-xs font-medium focus:outline-none focus:border-fuel-400 transition"
+          />
+          <button id="clear-search-btn" onclick="clearSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-800 text-slate-300 items-center justify-center">
+            <i class="ph ph-x text-xs"></i>
+          </button>
+        </div>
+
+        <!-- Chips Horizontais dos Principais Corredores de Tráfego de BH -->
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-2.5 pb-0.5">
+          <button onclick="selectCorridor('Todos', this)" class="corridor-pill active shrink-0 px-3 py-1.5 rounded-xl bg-fuel-500 text-petrol-950 text-[11px] font-extrabold transition">Todos em BH</button>
+          <button onclick="selectCorridor('Contorno', this)" class="corridor-pill shrink-0 px-3 py-1.5 rounded-xl bg-petrol-800 text-slate-200 text-[11px] font-bold hover:bg-petrol-800/80 transition">Av. do Contorno</button>
+          <button onclick="selectCorridor('Antônio Carlos', this)" class="corridor-pill shrink-0 px-3 py-1.5 rounded-xl bg-petrol-800 text-slate-200 text-[11px] font-bold hover:bg-petrol-800/80 transition">Av. Antônio Carlos</button>
+          <button onclick="selectCorridor('Cristiano Machado', this)" class="corridor-pill shrink-0 px-3 py-1.5 rounded-xl bg-petrol-800 text-slate-200 text-[11px] font-bold hover:bg-petrol-800/80 transition">Av. Cristiano Machado</button>
+          <button onclick="selectCorridor('Amazonas', this)" class="corridor-pill shrink-0 px-3 py-1.5 rounded-xl bg-petrol-800 text-slate-200 text-[11px] font-bold hover:bg-petrol-800/80 transition">Av. Amazonas</button>
+          <button onclick="selectCorridor('Afonso Pena', this)" class="corridor-pill shrink-0 px-3 py-1.5 rounded-xl bg-petrol-800 text-slate-200 text-[11px] font-bold hover:bg-petrol-800/80 transition">Av. Afonso Pena</button>
+          <button onclick="selectCorridor('Raja Gabaglia', this)" class="corridor-pill shrink-0 px-3 py-1.5 rounded-xl bg-petrol-800 text-slate-200 text-[11px] font-bold hover:bg-petrol-800/80 transition">Av. Raja Gabaglia</button>
+          <button onclick="selectCorridor('Savassi', this)" class="corridor-pill shrink-0 px-3 py-1.5 rounded-xl bg-petrol-800 text-slate-200 text-[11px] font-bold hover:bg-petrol-800/80 transition">Savassi</button>
+          <button onclick="selectCorridor('Pampulha', this)" class="corridor-pill shrink-0 px-3 py-1.5 rounded-xl bg-petrol-800 text-slate-200 text-[11px] font-bold hover:bg-petrol-800/80 transition">Pampulha</button>
+        </div>
+      </header>
+
+      <!-- Barra de Rankings Dinâmicos + Sincronização Overpass OSM -->
+      <div class="bg-white border-b border-slate-200 px-3.5 py-2.5 shrink-0 space-y-2">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <button onclick="setRankingTab('destaques', this)" class="rtab-btn active shrink-0 px-3 py-1.5 rounded-xl bg-petrol-900 text-white text-[11px] font-extrabold flex items-center gap-1 transition">
+            <span>🏆 Destaques BH</span>
+          </button>
+          <button onclick="setRankingTab('rapidos', this)" class="rtab-btn shrink-0 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold flex items-center gap-1 transition">
+            <span>⚡ Mais Rápidos</span>
+          </button>
+          <button onclick="setRankingTab('baratos', this)" class="rtab-btn shrink-0 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold flex items-center gap-1 transition">
+            <span>💰 Custo-Benefício</span>
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <div class="flex items-center gap-1.5 text-slate-600 font-semibold">
+            <span id="results-count" class="font-extrabold text-petrol-900">0 postos</span>
+            <span>em Belo Horizonte</span>
+          </div>
+          <button id="osm-sync-btn" onclick="fetchRealStationsFromOSM()" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-bold flex items-center gap-1 transition active:scale-95">
+            <i class="ph-bold ph-arrows-clockwise"></i>
+            <span>Buscar Postos OSM</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Lista Principal de Postos -->
+      <main id="stations-list-container" class="flex-1 overflow-y-auto px-3.5 pt-3 pb-24 space-y-3 bg-slate-100">
+        <!-- Cards injetados via JavaScript -->
+      </main>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- TELA 2: MAPA DEDICADO DE ROTA (ABRE APENAS AO CLICAR TRAÇAR ROTA)    -->
+    <!-- =================================================================== -->
+    <div id="route-screen" class="hidden absolute inset-0 z-40 bg-petrol-950 flex flex-col animate-route-screen">
+      <!-- Barra Superior Flutuante sobre o Mapa -->
+      <div class="p-3 bg-petrol-900/95 backdrop-blur-md text-white flex items-center justify-between gap-2 z-20 shadow-lg border-b border-slate-800">
+        <button onclick="closeRouteScreen()" class="min-h-[42px] px-3.5 py-2 rounded-2xl bg-petrol-800 hover:bg-slate-700 text-white text-xs font-extrabold flex items-center gap-1.5 transition active:scale-95">
+          <i class="ph-bold ph-arrow-left text-base text-fuel-400"></i>
+          <span>Voltar aos postos</span>
+        </button>
+
+        <div class="text-right min-w-0">
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[10px] font-extrabold">
+            <i class="ph-fill ph-navigation-arrow"></i> ROTA ATIVA BH
+          </span>
+          <p id="route-header-station" class="text-xs font-extrabold text-white truncate mt-0.5">Posto Selecionado</p>
+        </div>
+      </div>
+
+      <!-- Container do Mapa Leaflet + CartoDB Voyager (Sem erro 403) -->
+      <div class="relative flex-1 w-full">
+        <div id="bh-route-map"></div>
+
+        <!-- Botão Flutuante Centralizar Rota -->
+        <button onclick="recenterRouteMap()" class="absolute top-3 right-3 z-20 px-3.5 py-2.5 rounded-2xl bg-white/95 text-petrol-900 shadow-lg border border-slate-200 text-xs font-extrabold flex items-center gap-1.5 active:scale-95">
+          <i class="ph-bold ph-crosshair text-blue-600 text-base"></i>
+          <span>Centralizar Rota</span>
+        </button>
+      </div>
+
+      <!-- Cartão Inferior da Rota (Ergonomia Mobile) -->
+      <div class="bg-white rounded-t-3xl p-4 shadow-2xl border-t border-slate-200 z-20 space-y-3">
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div id="route-jerrycan-slot" class="shrink-0"></div>
+            <div class="min-w-0">
+              <h3 id="route-station-name" class="text-sm font-black text-slate-900 truncate">Nome do Posto</h3>
+              <p id="route-station-address" class="text-xs text-slate-500 truncate">Endereço em Belo Horizonte</p>
+              <div class="flex items-center gap-2 mt-1">
+                <span id="route-distance-pill" class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-950 text-[11px] font-extrabold">1,4 km • ~3 min</span>
+                <span id="route-price-pill" class="text-xs font-extrabold text-emerald-700">Gasolina R$ 5,79</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <a id="external-gps-link" href="#" target="_blank" rel="noopener noreferrer" class="min-h-[48px] py-3 px-3 rounded-2xl bg-fuel-500 hover:bg-fuel-600 text-petrol-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md transition active:scale-95">
+            <i class="ph-fill ph-navigation-arrow text-base"></i>
+            <span>Abrir no GPS</span>
+          </a>
+          <button id="route-rate-btn" class="min-h-[48px] py-3 px-3 rounded-2xl bg-petrol-900 hover:bg-petrol-800 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md transition active:scale-95">
+            <i class="ph-fill ph-gas-pump text-base text-fuel-400"></i>
+            <span>Avaliar este posto</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- BOTÃO FLUTUANTE DO CHATBOT ASSISTENTE BH                              -->
+    <!-- =================================================================== -->
+    <button onclick="openChatDrawer()" aria-label="Abrir Assistente BH" class="fixed bottom-4 right-4 sm:right-[calc(50%-224px)] z-30 h-13 px-4 py-3 rounded-2xl bg-petrol-900 hover:bg-petrol-800 text-white border border-fuel-400/50 shadow-2xl flex items-center gap-2 transition active:scale-95">
+      <div class="w-7 h-7 rounded-xl bg-fuel-500 text-petrol-950 flex items-center justify-center">
+        <i class="ph-fill ph-chat-teardrop-text text-lg"></i>
+      </div>
+      <span class="text-xs font-extrabold">Assistente BH</span>
+    </button>
+
+    <!-- =================================================================== -->
+    <!-- MODAL 1: AVALIAÇÃO RÁPIDA POR ESTRELAS + TRAVA DE GPS (150M)        -->
+    <!-- =================================================================== -->
+    <div id="rating-modal" class="hidden fixed inset-0 z-50 bg-petrol-950/75 backdrop-blur-xs flex items-end justify-center">
+      <div class="bg-white w-full max-w-[480px] rounded-t-3xl shadow-2xl overflow-hidden animate-sheet max-h-[92dvh] flex flex-col">
+        <div class="px-4 py-3.5 bg-petrol-900 text-white flex items-center justify-between shrink-0">
+          <div class="min-w-0">
+            <span class="text-[10px] font-extrabold uppercase tracking-wider text-fuel-400">Avaliação Expressa sem Cupom</span>
+            <h3 id="rate-modal-title" class="text-sm font-black truncate">Avaliar Posto</h3>
+          </div>
+          <button onclick="closeRatingModal()" class="w-9 h-9 rounded-xl bg-petrol-800 text-slate-300 hover:text-white flex items-center justify-center">
+            <i class="ph ph-x text-base"></i>
+          </button>
+        </div>
+
+        <div class="p-4 overflow-y-auto space-y-4">
+          <!-- Validação por GPS (Regra de Negócio da Proposta) -->
+          <div id="gps-status-card" class="p-3 rounded-2xl border border-emerald-200 bg-emerald-50 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <i id="gps-status-icon" class="ph-fill ph-map-pin text-emerald-600 text-lg"></i>
+                <div>
+                  <p id="gps-status-title" class="text-xs font-extrabold text-emerald-900">Proximidade GPS Validada (85m)</p>
+                  <p id="gps-status-desc" class="text-[11px] text-emerald-700">Você está na área do posto. Avaliação liberada!</p>
+                </div>
+              </div>
+              <button onclick="checkRealDeviceGPS()" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[10px] font-extrabold text-petrol-900 shadow-2xs shrink-0">
+                GPS Real
+              </button>
+            </div>
+            <!-- Controles de Demonstração para Testar a Trava -->
+            <div class="flex items-center gap-1.5 pt-1 border-t border-black/5">
+              <span class="text-[10px] font-bold text-slate-500">Simular trava:</span>
+              <button onclick="setGpsSimulation(true)" class="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold">No posto (&lt;150m)</button>
+              <button onclick="setGpsSimulation(false)" class="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-bold">Longe (1,8 km)</button>
+            </div>
+          </div>
+
+          <!-- 4 Categorias da Proposta (Atendimento, Preço, Agilidade, Serviços) -->
+          <div id="rating-categories-box" class="space-y-2.5">
+            <!-- Injetado via JS com botões de estrela grandes (44px+) -->
+          </div>
+
+          <button id="submit-rating-btn" onclick="submitStationRating()" class="w-full min-h-[50px] py-3.5 px-4 rounded-2xl bg-fuel-500 hover:bg-fuel-600 text-petrol-950 font-black text-xs shadow-lg transition active:scale-95">
+            Confirmar Avaliação no Galão
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- MODAL 2: FILTROS AVANÇADOS (BANDEIRA, STATUS & ORDENAÇÃO)            -->
+    <!-- =================================================================== -->
+    <div id="filter-modal" class="hidden fixed inset-0 z-50 bg-petrol-950/70 backdrop-blur-xs flex items-end justify-center">
+      <div class="bg-white w-full max-w-[480px] rounded-t-3xl shadow-2xl overflow-hidden animate-sheet">
+        <div class="px-4 py-3.5 bg-petrol-900 text-white flex items-center justify-between">
+          <span class="text-sm font-extrabold">Refinar Busca em BH</span>
+          <button onclick="closeFilterModal()" class="w-9 h-9 rounded-xl bg-petrol-800 text-slate-300 flex items-center justify-center">
+            <i class="ph ph-x text-base"></i>
+          </button>
+        </div>
+
+        <div class="p-4 space-y-4">
+          <div>
+            <label class="block text-xs font-extrabold text-petrol-900 mb-1.5">Bandeira do Posto</label>
+            <select id="filter-brand" onchange="applyFilters()" class="w-full h-11 px-3 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold">
+              <option value="Todas">Todas as bandeiras</option>
+              <option value="Shell">Shell</option>
+              <option value="Ipiranga">Ipiranga</option>
+              <option value="Petrobras">Petrobras / BR</option>
+              <option value="Ale">Ale</option>
+              <option value="Bandeira Branca">Bandeira Branca</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-extrabold text-petrol-900 mb-1.5">Confiabilidade da Localização</label>
+            <select id="filter-status" onchange="applyFilters()" class="w-full h-11 px-3 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold">
+              <option value="Todos">Todos os cadastros</option>
+              <option value="confirmada">Somente Confirmadas (galão sólido)</option>
+              <option value="aproximada">Somente Aproximadas (galão ≈)</option>
+            </select>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5 pt-1">
+            <button onclick="resetAllFilters()" class="min-h-[46px] rounded-2xl border border-slate-300 text-xs font-bold text-slate-700">Limpar Filtros</button>
+            <button onclick="closeFilterModal()" class="min-h-[46px] rounded-2xl bg-petrol-900 text-white text-xs font-extrabold">Ver Resultados</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- MODAL 3: PERFIL DO MOTORISTA & ACESSIBILIDADE DE INTERFACE          -->
+    <!-- =================================================================== -->
+    <div id="login-modal" class="hidden fixed inset-0 z-50 bg-petrol-950/70 backdrop-blur-xs flex items-end justify-center">
+      <div class="bg-white w-full max-w-[480px] rounded-t-3xl shadow-2xl overflow-hidden animate-sheet max-h-[90dvh] flex flex-col">
+        <div class="px-4 py-3.5 bg-petrol-900 text-white flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2">
+            <i class="ph-fill ph-user-circle text-fuel-400 text-xl"></i>
+            <span id="profile-modal-title" class="text-sm font-extrabold">Entrar no Tanque Cheio BH</span>
+          </div>
+          <button onclick="closeLoginModal()" class="w-9 h-9 rounded-xl bg-petrol-800 text-slate-300 hover:text-white flex items-center justify-center">
+            <i class="ph ph-x text-base"></i>
+          </button>
+        </div>
+
+        <!-- Visão 1: Antes de Logar -->
+        <div id="guest-login-view" class="p-5 space-y-3 text-center">
+          <p class="text-xs text-slate-600 leading-relaxed">Entre para salvar seus postos favoritos em Belo Horizonte e personalizar o tamanho da fonte e o modo noturno da interface.</p>
+          <button onclick="simulateLogin()" class="w-full min-h-[48px] py-3.5 px-4 rounded-2xl bg-petrol-900 hover:bg-petrol-800 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-md transition">
+            <i class="ph-fill ph-google-logo text-base text-fuel-400"></i>
+            <span>Continuar com Conta Google</span>
+          </button>
+          <button onclick="closeLoginModal()" class="w-full py-2.5 text-xs font-bold text-slate-500">Continuar navegando como visitante</button>
+        </div>
+
+        <!-- Visão 2: Motorista Logado — Configurações de Interface & Acessibilidade -->
+        <div id="logged-profile-view" class="hidden p-4 overflow-y-auto space-y-4">
+          <!-- Cartão de Identificação do Motorista -->
+          <div class="p-3.5 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-11 h-11 rounded-2xl bg-fuel-500 text-petrol-950 font-black text-sm flex items-center justify-center shrink-0 shadow-xs">
+                MB
+              </div>
+              <div class="min-w-0">
+                <h4 class="text-sm font-extrabold text-slate-900 truncate">Motorista BH</h4>
+                <p class="text-[11px] text-emerald-600 font-bold flex items-center gap-1">
+                  <i class="ph-fill ph-seal-check"></i> Conta Conectada • Preferências Salvas
+                </p>
+              </div>
+            </div>
+            <button onclick="simulateLogout()" class="px-3 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-rose-600 hover:bg-rose-50 shrink-0 transition">
+              Sair
+            </button>
+          </div>
+
+          <!-- Seletor de Tema (Claro vs Escuro Noturno) -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-petrol-900 flex items-center gap-1.5">
+                <i class="ph-fill ph-moon-stars text-fuel-500 text-base"></i> Aparência / Modo de Cor
+              </span>
+              <span class="text-[10px] font-semibold text-slate-500">Conforto visual no trânsito</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <button type="button" id="pref-theme-light" onclick="setThemePreference('light')" class="min-h-[52px] p-3 rounded-2xl border-2 border-fuel-500 bg-amber-50 text-petrol-950 font-extrabold text-xs flex items-center justify-center gap-2 transition active:scale-95">
+                <i class="ph-fill ph-sun text-lg text-fuel-600"></i>
+                <span>Modo Claro</span>
+              </button>
+              <button type="button" id="pref-theme-dark" onclick="setThemePreference('dark')" class="min-h-[52px] p-3 rounded-2xl border-2 border-slate-200 bg-slate-50 text-slate-700 font-bold text-xs flex items-center justify-center gap-2 transition active:scale-95">
+                <i class="ph-fill ph-moon text-lg text-indigo-400"></i>
+                <span>Modo Escuro</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Seletor de Tamanho da Fonte (Acessibilidade Visual) -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-petrol-900 flex items-center gap-1.5">
+                <i class="ph-fill ph-text-aa text-fuel-500 text-base"></i> Tamanho da Fonte
+              </span>
+              <span class="text-[10px] font-semibold text-slate-500">Para leitura rápida</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <button type="button" id="pref-font-normal" onclick="setFontSizePreference('normal')" class="min-h-[54px] p-2.5 rounded-2xl border-2 border-fuel-500 bg-amber-50 text-petrol-950 font-extrabold flex flex-col items-center justify-center transition active:scale-95">
+                <span class="text-xs">Aa</span>
+                <span class="text-[10px] mt-0.5">Padrão</span>
+              </button>
+              <button type="button" id="pref-font-large" onclick="setFontSizePreference('large')" class="min-h-[54px] p-2.5 rounded-2xl border-2 border-slate-200 bg-slate-50 text-slate-700 font-bold flex flex-col items-center justify-center transition active:scale-95">
+                <span class="text-sm font-extrabold">Aa</span>
+                <span class="text-[10px] mt-0.5">Grande</span>
+              </button>
+              <button type="button" id="pref-font-xlarge" onclick="setFontSizePreference('xlarge')" class="min-h-[54px] p-2.5 rounded-2xl border-2 border-slate-200 bg-slate-50 text-slate-700 font-bold flex flex-col items-center justify-center transition active:scale-95">
+                <span class="text-base font-black">Aa</span>
+                <span class="text-[10px] mt-0.5">Extra Grande</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Pré-visualização Instantânea de Leitura -->
+          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Exemplo de leitura no painel</span>
+            <p class="text-xs font-extrabold text-slate-900">Gasolina Comum: R$ 5,77 • Posto Av. Antônio Carlos</p>
+            <p class="text-[11px] text-slate-500">Ajuste acima até que os valores fiquem confortáveis para seus olhos.</p>
+          </div>
+
+          <button onclick="closeLoginModal()" class="w-full min-h-[48px] py-3.5 px-4 rounded-2xl bg-fuel-500 hover:bg-fuel-600 text-petrol-950 font-extrabold text-xs shadow-md transition">
+            Aplicar e Voltar aos Postos
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- MODAL 4: CHATBOT ASSISTENTE TANQUE CHEIO BH                         -->
+    <!-- =================================================================== -->
+    <div id="chat-drawer" class="hidden fixed inset-0 z-50 bg-petrol-950/75 backdrop-blur-xs flex items-end justify-center">
+      <div class="bg-white w-full max-w-[480px] h-[82dvh] rounded-t-3xl shadow-2xl overflow-hidden animate-sheet flex flex-col">
+        <div class="px-4 py-3.5 bg-petrol-900 text-white flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-fuel-500 text-petrol-950 flex items-center justify-center">
+              <i class="ph-fill ph-robot text-xl"></i>
+            </div>
+            <div>
+              <h3 class="text-xs font-black">Assistente Tanque Cheio BH</h3>
+              <p class="text-[10px] text-emerald-400 font-bold">● Online • Dicas de postos e preços em BH</p>
+            </div>
+          </div>
+          <button onclick="closeChatDrawer()" class="w-9 h-9 rounded-xl bg-petrol-800 text-slate-300 flex items-center justify-center">
+            <i class="ph ph-x text-base"></i>
+          </button>
+        </div>
+
+        <!-- Mensagens -->
+        <div id="chat-messages" class="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-100">
+          <div class="flex items-start gap-2.5">
+            <div class="w-7 h-7 rounded-xl bg-petrol-900 text-fuel-400 flex items-center justify-center shrink-0 mt-0.5">
+              <i class="ph-fill ph-gas-pump text-sm"></i>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-2xl rounded-tl-xs p-3 text-xs text-slate-700 max-w-[85%] leading-relaxed shadow-2xs">
+              Olá, motorista! 👋 Pergunte sobre a <strong>gasolina mais barata em BH</strong>, postos com <strong>calibrador funcionando</strong> ou os <strong>mais rápidos sem fila</strong>.
+            </div>
+          </div>
+        </div>
+
+        <!-- Perguntas Rápidas -->
+        <div class="px-3 py-2 bg-white border-t border-slate-200 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+          <button onclick="askQuickQuestion('Qual a gasolina mais barata em BH?')" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-[11px] font-bold">💰 Gasolina mais barata</button>
+          <button onclick="askQuickQuestion('Qual posto tem atendimento mais rápido?')" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold">⚡ Mais rápido</button>
+          <button onclick="askQuickQuestion('Onde tem calibrador funcionando?')" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold">🛞 Calibrador OK</button>
+        </div>
+
+        <!-- Input do Chat -->
+        <form onsubmit="handleChatSubmit(event)" class="p-3 bg-white border-t border-slate-200 flex items-center gap-2 shrink-0">
+          <input id="chat-input" type="text" placeholder="Digite sua dúvida sobre postos de BH..." class="flex-1 h-11 px-3.5 rounded-2xl bg-slate-100 border border-slate-200 text-xs font-medium focus:outline-none focus:border-fuel-500" />
+          <button type="submit" class="w-11 h-11 rounded-2xl bg-fuel-500 hover:bg-fuel-600 text-petrol-950 flex items-center justify-center shadow-sm shrink-0">
+            <i class="ph-fill ph-paper-plane-right text-lg"></i>
+          </button>
+        </form>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- JAVASCRIPT COMPLETO: LISTA + GALÕES + MAPA ROTA + OVERPASS + PERFIL   -->
+  <!-- ===================================================================== -->
+  <script>
+    // =========================================================================
+    // BASE DE DADOS INICIAL DOS CORREDORES DE BELO HORIZONTE
+    // =========================================================================
+    const USER_BH_DEFAULT = { lat: -19.9227, lng: -43.9451 }; // Centro / Praça Sete BH
+    let userLocation = { ...USER_BH_DEFAULT };
+
+    let stations = [
+      {
+        id: 'bh-1',
+        name: 'Posto Shell Contorno Savassi',
+        brand: 'Shell',
+        neighborhood: 'Savassi',
+        corridor: 'Contorno',
+        address: 'Av. do Contorno, 6195 - Savassi, BH',
+        lat: -19.9398,
+        lng: -43.9345,
+        status: 'confirmada',
+        prices: { gas: 5.79, ethanol: 3.89 },
+        ratings: { atendimento: 4.9, preco: 4.6, agilidade: 4.9, servicos: 4.8 },
+        reviewsCount: 142,
+        highlights: ['Calibrador Digital OK', 'Conveniência 24h', 'Sem Fila']
+      },
+      {
+        id: 'bh-2',
+        name: 'Posto Ipiranga Antônio Carlos',
+        brand: 'Ipiranga',
+        neighborhood: 'São Francisco',
+        corridor: 'Antônio Carlos',
+        address: 'Av. Pres. Antônio Carlos, 3410 - Pampulha, BH',
+        lat: -19.8742,
+        lng: -43.9568,
+        status: 'confirmada',
+        prices: { gas: 5.69, ethanol: 3.79 },
+        ratings: { atendimento: 4.7, preco: 4.9, agilidade: 4.6, servicos: 4.5 },
+        reviewsCount: 98,
+        highlights: ['Melhor Preço Região', 'Calibrador OK', 'Ducha Rápida']
+      },
+      {
+        id: 'bh-3',
+        name: 'Posto Petrobras Cristiano Machado',
+        brand: 'Petrobras',
+        neighborhood: 'Cidade Nova',
+        corridor: 'Cristiano Machado',
+        address: 'Av. Cristiano Machado, 2150 - Cidade Nova, BH',
+        lat: -19.8865,
+        lng: -43.9278,
+        status: 'confirmada',
+        prices: { gas: 5.74, ethanol: 3.84 },
+        ratings: { atendimento: 4.8, preco: 4.7, agilidade: 5.0, servicos: 4.7 },
+        reviewsCount: 215,
+        highlights: ['Abastecimento Relâmpago', 'Troca de Óleo', 'BR Mania']
+      },
+      {
+        id: 'bh-4',
+        name: 'Posto Ale Amazonas Gutierrez',
+        brand: 'Ale',
+        neighborhood: 'Gutierrez',
+        corridor: 'Amazonas',
+        address: 'Av. Amazonas, 3890 - Gutierrez, BH',
+        lat: -19.9341,
+        lng: -43.9682,
+        status: 'confirmada',
+        prices: { gas: 5.72, ethanol: 3.81 },
+        ratings: { atendimento: 4.6, preco: 4.8, agilidade: 4.5, servicos: 4.4 },
+        reviewsCount: 76,
+        highlights: ['Preço Transparente', 'Fácil Acesso']
+      },
+      {
+        id: 'bh-5',
+        name: 'Posto Raja Gabaglia Belvedere',
+        brand: 'Shell',
+        neighborhood: 'Belvedere',
+        corridor: 'Raja Gabaglia',
+        address: 'Av. Raja Gabaglia, 4800 - Santa Lúcia, BH',
+        lat: -19.9612,
+        lng: -43.9541,
+        status: 'aproximada',
+        prices: { gas: 5.89, ethanol: 3.98 },
+        ratings: { atendimento: 4.9, preco: 4.2, agilidade: 4.8, servicos: 4.9 },
+        reviewsCount: 64,
+        highlights: ['Loja Completa', 'Calibrador OK']
+      },
+      {
+        id: 'bh-6',
+        name: 'Posto Afonso Pena Funcionários',
+        brand: 'Ipiranga',
+        neighborhood: 'Funcionários',
+        corridor: 'Afonso Pena',
+        address: 'Av. Afonso Pena, 2750 - Funcionários, BH',
+        lat: -19.9325,
+        lng: -43.9289,
+        status: 'confirmada',
+        prices: { gas: 5.78, ethanol: 3.87 },
+        ratings: { atendimento: 4.8, preco: 4.5, agilidade: 4.7, servicos: 4.6 },
+        reviewsCount: 118,
+        highlights: ['Equipe Ágil', 'Calibrador OK']
+      },
+      {
+        id: 'bh-7',
+        name: 'Posto Orla Lagoa da Pampulha',
+        brand: 'Petrobras',
+        neighborhood: 'Pampulha',
+        corridor: 'Pampulha',
+        address: 'Av. Otacílio Negrão de Lima, 2100 - Pampulha, BH',
+        lat: -19.8584,
+        lng: -43.9725,
+        status: 'confirmada',
+        prices: { gas: 5.76, ethanol: 3.85 },
+        ratings: { atendimento: 4.7, preco: 4.6, agilidade: 4.6, servicos: 4.8 },
+        reviewsCount: 89,
+        highlights: ['Banheiro Limpo', 'Conveniência']
+      }
+    ];
+
+    // Estado ativo da navegação
+    let activeCorridor = 'Todos';
+    let activeRanking = 'destaques';
+    let searchQuery = '';
+    let filterBrand = 'Todas';
+    let filterStatus = 'Todos';
+
+    // =========================================================================
+    // UTILITÁRIOS: GALÃO DE COMBUSTÍVEL SVG, CÁLCULO DE MÉDIA E DISTÂNCIA
+    // =========================================================================
+    function getScore(st) {
+      const r = st.ratings;
+      const avg = (r.atendimento + r.preco + r.agilidade + r.servicos) / 4;
+      return avg.toFixed(1);
+    }
+
+    function formatBRL(val) {
+      return val.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function calcDistanceKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+    }
+
+    // Ícone temático de Galão de Combustível (Jerrycan) contendo a nota/número
+    function renderJerrycanBadge(valueText, isConfirmed = true, size = 'md') {
+      const dims = size === 'sm' ? 'w-10 h-11' : 'w-12 h-14';
+      const fill = isConfirmed ? '#059669' : '#D97706';
+      const stroke = isConfirmed ? '#047857' : '#B45309';
+      const dash = isConfirmed ? '' : 'stroke-dasharray="3,2"';
+
+      return `
+        <div class="relative ${dims} flex items-center justify-center select-none" title="${isConfirmed ? 'Localização Confirmada' : 'Localização Aproximada'}">
+          <svg viewBox="0 0 48 56" class="w-full h-full drop-shadow-xs">
+            <path d="M16 4 H30 V10 H16 Z" fill="${stroke}" rx="2"/>
+            <path d="M32 7 L40 13 L37 17 L29 11 Z" fill="#F59E0B"/>
+            <rect x="7" y="10" width="34" height="42" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="2.5" ${dash}/>
+            <path d="M15 20 L33 42 M33 20 L15 42" stroke="rgba(255,255,255,0.16)" stroke-width="3" stroke-linecap="round"/>
+          </svg>
+          <span class="absolute inset-0 pt-2 flex items-center justify-center text-white font-black ${size === 'sm' ? 'text-[11px]' : 'text-xs'} tracking-tight">
+            ${valueText}
+          </span>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // FILTRAGEM, ORDENAÇÃO E RENDERIZAÇÃO DA LISTA DE POSTOS
+    // =========================================================================
+    function selectCorridor(corridor, btnEl) {
+      activeCorridor = corridor;
+      document.querySelectorAll('.corridor-pill').forEach(b => {
+        b.classList.remove('active', 'bg-fuel-500', 'text-petrol-950', 'font-extrabold');
+        b.classList.add('bg-petrol-800', 'text-slate-200', 'font-bold');
+      });
+      if (btnEl) {
+        btnEl.classList.add('active', 'bg-fuel-500', 'text-petrol-950', 'font-extrabold');
+        btnEl.classList.remove('bg-petrol-800', 'text-slate-200', 'font-bold');
+      }
+      renderStationsList();
+    }
+
+    function setRankingTab(tab, btnEl) {
+      activeRanking = tab;
+      document.querySelectorAll('.rtab-btn').forEach(b => {
+        b.classList.remove('active', 'bg-petrol-900', 'text-white', 'font-extrabold');
+        b.classList.add('bg-slate-100', 'text-slate-700', 'font-bold');
+      });
+      if (btnEl) {
+        btnEl.classList.add('active', 'bg-petrol-900', 'text-white', 'font-extrabold');
+        btnEl.classList.remove('bg-slate-100', 'text-slate-700', 'font-bold');
+      }
+      renderStationsList();
+    }
+
+    function handleSearchInput() {
+      const inp = document.getElementById('search-input');
+      searchQuery = inp.value.trim().toLowerCase();
+      const clearBtn = document.getElementById('clear-search-btn');
+      if (searchQuery) {
+        clearBtn.classList.remove('hidden');
+        clearBtn.classList.add('flex');
+      } else {
+        clearBtn.classList.add('hidden');
+        clearBtn.classList.remove('flex');
+      }
+      renderStationsList();
+    }
+
+    function clearSearch() {
+      document.getElementById('search-input').value = '';
+      handleSearchInput();
+    }
+
+    function applyFilters() {
+      filterBrand = document.getElementById('filter-brand').value;
+      filterStatus = document.getElementById('filter-status').value;
+      let count = 0;
+      if (filterBrand !== 'Todas') count++;
+      if (filterStatus !== 'Todos') count++;
+
+      const badge = document.getElementById('filter-badge');
+      if (count > 0) {
+        badge.textContent = count;
+        badge.classList.remove('hidden');
+        badge.classList.add('flex');
+      } else {
+        badge.classList.add('hidden');
+        badge.classList.remove('flex');
+      }
+      renderStationsList();
+    }
+
+    function resetAllFilters() {
+      document.getElementById('filter-brand').value = 'Todas';
+      document.getElementById('filter-status').value = 'Todos';
+      activeCorridor = 'Todos';
+      clearSearch();
+      applyFilters();
+      closeFilterModal();
+    }
+
+    function renderStationsList() {
+      const container = document.getElementById('stations-list-container');
+      if (!container) return;
+
+      let filtered = stations.filter(st => {
+        const matchCorridor = activeCorridor === 'Todos' ||
+          st.corridor.toLowerCase().includes(activeCorridor.toLowerCase()) ||
+          st.neighborhood.toLowerCase().includes(activeCorridor.toLowerCase()) ||
+          st.address.toLowerCase().includes(activeCorridor.toLowerCase());
+
+        const matchBrand = filterBrand === 'Todas' || st.brand.toLowerCase() === filterBrand.toLowerCase();
+        const matchStatus = filterStatus === 'Todos' || st.status === filterStatus;
+        const matchSearch = !searchQuery ||
+          st.name.toLowerCase().includes(searchQuery) ||
+          st.neighborhood.toLowerCase().includes(searchQuery) ||
+          st.address.toLowerCase().includes(searchQuery) ||
+          st.brand.toLowerCase().includes(searchQuery);
+
+        return matchCorridor && matchBrand && matchStatus && matchSearch;
+      });
+
+      if (activeRanking === 'rapidos') {
+        filtered.sort((a, b) => b.ratings.agilidade - a.ratings.agilidade);
+      } else if (activeRanking === 'baratos') {
+        filtered.sort((a, b) => a.prices.gas - b.prices.gas);
+      } else {
+        filtered.sort((a, b) => parseFloat(getScore(b)) - parseFloat(getScore(a)));
+      }
+
+      document.getElementById('results-count').textContent = `${filtered.length} ${filtered.length === 1 ? 'posto' : 'postos'}`;
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white rounded-3xl p-8 text-center border border-slate-200 space-y-3">
+            <i class="ph-duotone ph-gas-pump text-4xl text-slate-400"></i>
+            <h3 class="text-sm font-extrabold text-slate-900">Nenhum posto encontrado neste filtro</h3>
+            <p class="text-xs text-slate-500">Tente limpar os filtros ou buscar outro corredor de Belo Horizonte.</p>
+            <button onclick="resetAllFilters()" class="px-4 py-2.5 rounded-xl bg-petrol-900 text-white text-xs font-extrabold">Mostrar todos de BH</button>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = filtered.map((st, idx) => {
+        const score = getScore(st);
+        const distKm = calcDistanceKm(userLocation.lat, userLocation.lng, st.lat, st.lng);
+        const estMin = Math.max(2, Math.round(distKm * 2.4));
+        const isConfirmed = st.status === 'confirmada';
+
+        return `
+          <article class="bg-white rounded-3xl p-4 shadow-xs border border-slate-200/90 space-y-3 transition hover:border-fuel-400">
+            <!-- Topo do Card: Galão com Nota + Nome + Ranking -->
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex items-start gap-3 min-w-0">
+                ${renderJerrycanBadge(score, isConfirmed)}
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="px-2 py-0.5 rounded-md bg-petrol-900 text-fuel-400 text-[10px] font-black">#${idx + 1}</span>
+                    <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-extrabold">${st.brand}</span>
+                    <span class="text-[10px] font-bold ${isConfirmed ? 'text-emerald-700' : 'text-amber-700'}">
+                      ${isConfirmed ? '● Confirmada' : '≈ Aproximada'}
+                    </span>
+                  </div>
+                  <h2 class="text-sm font-black text-slate-900 leading-snug mt-1 truncate">${st.name}</h2>
+                  <p class="text-[11px] text-slate-500 truncate mt-0.5">
+                    <i class="ph-fill ph-map-pin text-fuel-600"></i> ${st.address}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Preços & Distância Rápida -->
+            <div class="grid grid-cols-3 gap-2 p-2.5 rounded-2xl bg-slate-50 border border-slate-200/80 text-center">
+              <div>
+                <span class="block text-[10px] font-bold text-slate-500 uppercase">Gasolina</span>
+                <span class="text-xs font-black text-emerald-700">${formatBRL(st.prices.gas)}</span>
+              </div>
+              <div class="border-x border-slate-200">
+                <span class="block text-[10px] font-bold text-slate-500 uppercase">Etanol</span>
+                <span class="text-xs font-black text-slate-800">${formatBRL(st.prices.ethanol)}</span>
+              </div>
+              <div>
+                <span class="block text-[10px] font-bold text-slate-500 uppercase">Distância</span>
+                <span class="text-xs font-black text-petrol-900">${distKm.toFixed(1)} km</span>
+              </div>
+            </div>
+
+            <!-- 4 Pilares da Proposta (Atendimento, Preço, Agilidade, Serviços) -->
+            <div class="grid grid-cols-4 gap-1.5 text-center text-[10px]">
+              <div class="py-1.5 px-1 rounded-xl bg-slate-50 border border-slate-100">
+                <span class="block text-slate-500 font-semibold">Atend.</span>
+                <span class="font-extrabold text-slate-900">★ ${st.ratings.atendimento.toFixed(1)}</span>
+              </div>
+              <div class="py-1.5 px-1 rounded-xl bg-slate-50 border border-slate-100">
+                <span class="block text-slate-500 font-semibold">Preço</span>
+                <span class="font-extrabold text-slate-900">★ ${st.ratings.preco.toFixed(1)}</span>
+              </div>
+              <div class="py-1.5 px-1 rounded-xl bg-slate-50 border border-slate-100">
+                <span class="block text-slate-500 font-semibold">Agilidade</span>
+                <span class="font-extrabold text-slate-900">★ ${st.ratings.agilidade.toFixed(1)}</span>
+              </div>
+              <div class="py-1.5 px-1 rounded-xl bg-slate-50 border border-slate-100">
+                <span class="block text-slate-500 font-semibold">Serviços</span>
+                <span class="font-extrabold text-slate-900">★ ${st.ratings.servicos.toFixed(1)}</span>
+              </div>
+            </div>
+
+            <!-- Destaques da Comunidade -->
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${st.highlights.map(tag => `<span class="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-900 text-[10px] font-bold">${tag}</span>`).join('')}
+              <span class="text-[10px] text-slate-400 font-semibold ml-auto">${st.reviewsCount} avaliações</span>
+            </div>
+
+            <!-- Botões de Ação com Toque Confortável (48px+) -->
+            <div class="grid grid-cols-2 gap-2.5 pt-1">
+              <button onclick="openRouteScreen('${st.id}')" class="min-h-[46px] py-2.5 px-3 rounded-2xl bg-fuel-500 hover:bg-fuel-600 text-petrol-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm transition active:scale-95">
+                <i class="ph-fill ph-path text-base"></i>
+                <span>Traçar Rota (~${estMin}m)</span>
+              </button>
+              <button onclick="openRatingModal('${st.id}')" class="min-h-[46px] py-2.5 px-3 rounded-2xl bg-petrol-900 hover:bg-petrol-800 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm transition active:scale-95">
+                <i class="ph-fill ph-star text-base text-fuel-400"></i>
+                <span>Avaliar Posto</span>
+              </button>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // TELA DEDICADA DE ROTA (LEAFLET + CARTODB VOYAGER SEM ERRO 403)
+    // =========================================================================
+    let routeMap = null;
+    let routeBounds = null;
+
+    function openRouteScreen(stationId) {
+      const st = stations.find(s => s.id === stationId);
+      if (!st) return;
+
+      const distKm = calcDistanceKm(userLocation.lat, userLocation.lng, st.lat, st.lng);
+      const estMin = Math.max(2, Math.round(distKm * 2.4));
+
+      document.getElementById('route-header-station').textContent = st.name;
+      document.getElementById('route-station-name').textContent = st.name;
+      document.getElementById('route-station-address').textContent = st.address;
+      document.getElementById('route-distance-pill').textContent = `${distKm.toFixed(1)} km • ~${estMin} min`;
+      document.getElementById('route-price-pill').textContent = `Gasolina ${formatBRL(st.prices.gas)}`;
+      document.getElementById('route-jerrycan-slot').innerHTML = renderJerrycanBadge(getScore(st), st.status === 'confirmada', 'sm');
+
+      document.getElementById('external-gps-link').href = `https://www.google.com/maps/dir/?api=1&destination=${st.lat},${st.lng}`;
+      document.getElementById('route-rate-btn').onclick = () => openRatingModal(st.id);
+
+      document.getElementById('route-screen').classList.remove('hidden');
+
+      setTimeout(() => {
+        if (routeMap) {
+          routeMap.remove();
+          routeMap = null;
+        }
+
+        routeMap = L.map('bh-route-map', { zoomControl: false }).setView([st.lat, st.lng], 14);
+
+        // Provedor CartoDB Voyager (baseado em OpenStreetMap, gratuito e livre de bloqueio 403)
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+          attribution: '&copy; OpenStreetMap &copy; CARTO',
+          subdomains: 'abcd',
+          maxZoom: 19
+        }).addTo(routeMap);
+
+        // Marcador do Motorista
+        const userIcon = L.divIcon({
+          className: '',
+          html: '<div class="user-pulse"></div>',
+          iconSize: [20, 20],
+          iconAnchor: [10, 10]
+        });
+        L.marker([userLocation.lat, userLocation.lng], { icon: userIcon })
+          .addTo(routeMap)
+          .bindPopup('<strong>Sua localização em BH</strong>');
+
+        // Marcador Bomba de Combustível do Posto
+        const pumpIcon = L.divIcon({
+          className: '',
+          html: `<div style="background:#EA580C;color:#fff;width:36px;height:36px;border-radius:12px;border:3px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;font-size:18px;"><i class="ph-fill ph-gas-pump"></i></div>`,
+          iconSize: [36, 36],
+          iconAnchor: [18, 18]
+        });
+        L.marker([st.lat, st.lng], { icon: pumpIcon })
+          .addTo(routeMap)
+          .bindPopup(`<strong>${st.name}</strong><br>Gasolina: ${formatBRL(st.prices.gas)}`)
+          .openPopup();
+
+        // Linha de Rota entre Motorista e Posto
+        const midLat = (userLocation.lat + st.lat) / 2 + 0.0025;
+        const midLng = (userLocation.lng + st.lng) / 2 - 0.0025;
+        const points = [
+          [userLocation.lat, userLocation.lng],
+          [midLat, midLng],
+          [st.lat, st.lng]
+        ];
+
+        L.polyline(points, { color: '#0D2137', weight: 7, opacity: 0.35 }).addTo(routeMap);
+        const routeLine = L.polyline(points, {
+          color: '#EA580C',
+          weight: 4,
+          className: 'animated-route-line'
+        }).addTo(routeMap);
+
+        routeBounds = routeLine.getBounds().pad(0.28);
+        routeMap.fitBounds(routeBounds);
+      }, 60);
+    }
+
+    function recenterRouteMap() {
+      if (routeMap && routeBounds) {
+        routeMap.fitBounds(routeBounds);
+      }
+    }
+
+    function closeRouteScreen() {
+      document.getElementById('route-screen').classList.add('hidden');
+    }
+
+    // =========================================================================
+    // OVERPASS API (OPENSTREETMAP) — BUSCAR POSTOS REAIS DE BELO HORIZONTE
+    // =========================================================================
+    async function fetchRealStationsFromOSM() {
+      const btn = document.getElementById('osm-sync-btn');
+      btn.disabled = true;
+      btn.innerHTML = `<i class="ph-bold ph-spinner animate-spin"></i><span>Buscando BH...</span>`;
+
+      try {
+        const query = `[out:json][timeout:15];node["amenity"="fuel"](-19.98,-44.02,-19.82,-43.89);out body 12;`;
+        const url = `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(query)}`;
+        const res = await fetch(url);
+        const data = await res.json();
+
+        if (data && Array.isArray(data.elements) && data.elements.length > 0) {
+          let added = 0;
+          data.elements.forEach((el, i) => {
+            const name = el.tags?.name || el.tags?.brand || `Posto BH #${i + 1}`;
+            const brand = el.tags?.brand || 'Bandeira Branca';
+            const exists = stations.some(s => Math.abs(s.lat - el.lat) < 0.001 && Math.abs(s.lng - el.lon) < 0.001);
+            if (!exists) {
+              stations.push({
+                id: `osm-${el.id}`,
+                name: name,
+                brand: brand,
+                neighborhood: el.tags?.['addr:suburb'] || 'Belo Horizonte',
+                corridor: el.tags?.['addr:street'] || 'Corredor BH',
+                address: el.tags?.['addr:street'] ? `${el.tags['addr:street']} - Belo Horizonte, MG` : 'Belo Horizonte, MG (Base OpenStreetMap)',
+                lat: el.lat,
+                lng: el.lon,
+                status: 'confirmada',
+                prices: { gas: +(5.68 + (i % 5) * 0.04).toFixed(2), ethanol: +(3.78 + (i % 4) * 0.04).toFixed(2) },
+                ratings: { atendimento: 4.5, preco: 4.6, agilidade: 4.5, servicos: 4.4 },
+                reviewsCount: 12 + i * 3,
+                highlights: ['Dado Real OSM', 'BH']
+              });
+              added++;
+            }
+          });
+          renderStationsList();
+          showToast(`${added} postos reais de BH sincronizados via OpenStreetMap!`, 'success');
+        } else {
+          showToast('Catálogo de BH já está atualizado.', 'info');
+        }
+      } catch (err) {
+        showToast('Servidor Overpass ocupado no momento. Exibindo catálogo local de BH.', 'info');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="ph-bold ph-arrows-clockwise"></i><span>Buscar Postos OSM</span>`;
+      }
+    }
+
+    // =========================================================================
+    // MODAL DE AVALIAÇÃO POR ESTRELAS + TRAVA DE PROXIMIDADE GPS (150M)
+    // =========================================================================
+    let currentRatingStationId = null;
+    let gpsAllowed = true;
+    let draftStars = { atendimento: 5, preco: 5, agilidade: 5, servicos: 5 };
+
+    const RATING_CATEGORIES = [
+      { key: 'atendimento', label: 'Atendimento', desc: 'Cordialidade e presteza dos frentistas', icon: 'ph-smiley' },
+      { key: 'preco', label: 'Preço Transparente', desc: 'Valor justo em relação à região de BH', icon: 'ph-tag' },
+      { key: 'agilidade', label: 'Agilidade', desc: 'Tempo de fila e rapidez no pagamento', icon: 'ph-lightning' },
+      { key: 'servicos', label: 'Serviços', desc: 'Calibrador funcionando, limpeza e loja', icon: 'ph-wrench' }
+    ];
+
+    function openRatingModal(stationId) {
+      const st = stations.find(s => s.id === stationId);
+      if (!st) return;
+
+      currentRatingStationId = stationId;
+      draftStars = { atendimento: 5, preco: 5, agilidade: 5, servicos: 5 };
+      document.getElementById('rate-modal-title').textContent = st.name;
+
+      setGpsSimulation(true);
+      renderStarControls();
+      document.getElementById('rating-modal').classList.remove('hidden');
+    }
+
+    function closeRatingModal() {
+      document.getElementById('rating-modal').classList.add('hidden');
+    }
+
+    function setGpsSimulation(isNear) {
+      gpsAllowed = isNear;
+      const card = document.getElementById('gps-status-card');
+      const icon = document.getElementById('gps-status-icon');
+      const title = document.getElementById('gps-status-title');
+      const desc = document.getElementById('gps-status-desc');
+      const btn = document.getElementById('submit-rating-btn');
+
+      if (isNear) {
+        card.className = 'p-3 rounded-2xl border border-emerald-200 bg-emerald-50 space-y-2';
+        icon.className = 'ph-fill ph-map-pin text-emerald-600 text-lg';
+        title.className = 'text-xs font-extrabold text-emerald-900';
+        title.textContent = 'Proximidade GPS Validada (<150m)';
+        desc.className = 'text-[11px] text-emerald-700';
+        desc.textContent = 'Você está próximo ao posto. Avaliação expressa liberada!';
+        btn.disabled = false;
+        btn.className = 'w-full min-h-[50px] py-3.5 px-4 rounded-2xl bg-fuel-500 hover:bg-fuel-600 text-petrol-950 font-black text-xs shadow-lg transition active:scale-95';
+        btn.textContent = 'Confirmar Avaliação no Galão';
+      } else {
+        card.className = 'p-3 rounded-2xl border border-rose-200 bg-rose-50 space-y-2';
+        icon.className = 'ph-fill ph-lock-key text-rose-600 text-lg';
+        title.className = 'text-xs font-extrabold text-rose-900';
+        title.textContent = 'Trava de GPS: Você está a 1,8 km do posto';
+        desc.className = 'text-[11px] text-rose-700';
+        desc.textContent = 'Para evitar notas falsas, aproxime-se a menos de 150m do posto.';
+        btn.disabled = true;
+        btn.className = 'w-full min-h-[50px] py-3.5 px-4 rounded-2xl bg-slate-300 text-slate-500 font-black text-xs cursor-not-allowed';
+        btn.textContent = 'Bloqueado pela Trava de GPS';
+      }
+    }
+
+    function checkRealDeviceGPS() {
+      if (!navigator.geolocation) {
+        showToast('Seu navegador não suporta leitura de GPS.', 'info');
+        return;
+      }
+      showToast('Lendo coordenadas GPS do celular...', 'info');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          userLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          const st = stations.find(s => s.id === currentRatingStationId);
+          if (st) {
+            const distMeters = calcDistanceKm(userLocation.lat, userLocation.lng, st.lat, st.lng) * 1000;
+            setGpsSimulation(distMeters <= 150);
+            showToast(`GPS atualizado: você está a ${Math.round(distMeters)}m deste posto.`, 'info');
+          }
+          renderStationsList();
+        },
+        () => {
+          showToast('Permissão de GPS negada. Use os botões de simulação acima.', 'info');
+        },
+        { enableHighAccuracy: true, timeout: 6000 }
+      );
+    }
+
+    function renderStarControls() {
+      const box = document.getElementById('rating-categories-box');
+      box.innerHTML = RATING_CATEGORIES.map(cat => {
+        const val = draftStars[cat.key];
+        const starsHtml = [1, 2, 3, 4, 5].map(num => `
+          <button type="button" onclick="setCategoryStar('${cat.key}', ${num})" class="w-10 h-10 rounded-xl flex items-center justify-center transition active:scale-90 ${num <= val ? 'text-fuel-500 bg-amber-50' : 'text-slate-300 bg-slate-50'}">
+            <i class="ph-fill ph-star text-xl"></i>
+          </button>
+        `).join('');
+
+        return `
+          <div class="p-3 rounded-2xl border border-slate-200 bg-white flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <i class="ph-fill ${cat.icon} text-fuel-600 text-sm"></i>
+                <span class="text-xs font-extrabold text-slate-900">${cat.label}</span>
+              </div>
+              <p class="text-[10px] text-slate-500 truncate">${cat.desc}</p>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">${starsHtml}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function setCategoryStar(key, value) {
+      draftStars[key] = value;
+      renderStarControls();
+    }
+
+    function submitStationRating() {
+      if (!gpsAllowed) return;
+      const st = stations.find(s => s.id === currentRatingStationId);
+      if (!st) return;
+
+      const n = st.reviewsCount;
+      st.ratings.atendimento = ((st.ratings.atendimento * n) + draftStars.atendimento) / (n + 1);
+      st.ratings.preco = ((st.ratings.preco * n) + draftStars.preco) / (n + 1);
+      st.ratings.agilidade = ((st.ratings.agilidade * n) + draftStars.agilidade) / (n + 1);
+      st.ratings.servicos = ((st.ratings.servicos * n) + draftStars.servicos) / (n + 1);
+      st.reviewsCount = n + 1;
+
+      closeRatingModal();
+      renderStationsList();
+      showToast(`Avaliação registrada! Galão atualizado para ${getScore(st)}.`, 'success');
+    }
+
+    // =========================================================================
+    // MODAIS DE FILTRO, LOGIN, ACESSIBILIDADE VISUAL E FEEDBACK TOAST
+    // =========================================================================
+    const UI_PREFS_KEY = 'tanque_cheio_bh_ui_prefs_v1';
+    let uiPrefs = {
+      loggedIn: false,
+      theme: 'light',      // 'light' | 'dark'
+      fontSize: 'normal'   // 'normal' | 'large' | 'xlarge'
+    };
+
+    function loadUiPreferences() {
+      try {
+        const saved = localStorage.getItem(UI_PREFS_KEY);
+        if (saved) {
+          uiPrefs = { ...uiPrefs, ...JSON.parse(saved) };
+        }
+      } catch (e) {}
+      applyUiPreferences();
+    }
+
+    function saveUiPreferences() {
+      try {
+        localStorage.setItem(UI_PREFS_KEY, JSON.stringify(uiPrefs));
+      } catch (e) {}
+    }
+
+    function applyUiPreferences() {
+      const root = document.documentElement;
+
+      if (uiPrefs.theme === 'dark') {
+        root.classList.add('dark-theme');
+      } else {
+        root.classList.remove('dark-theme');
+      }
+
+      root.classList.remove('font-large', 'font-xlarge');
+      if (uiPrefs.fontSize === 'large') root.classList.add('font-large');
+      if (uiPrefs.fontSize === 'xlarge') root.classList.add('font-xlarge');
+
+      const btnLight = document.getElementById('pref-theme-light');
+      const btnDark = document.getElementById('pref-theme-dark');
+      if (btnLight && btnDark) {
+        btnLight.className = uiPrefs.theme === 'light'
+          ? 'min-h-[52px] p-3 rounded-2xl border-2 border-fuel-500 bg-amber-50 text-petrol-950 font-extrabold text-xs flex items-center justify-center gap-2 transition active:scale-95'
+          : 'min-h-[52px] p-3 rounded-2xl border-2 border-slate-200 bg-slate-50 text-slate-700 font-bold text-xs flex items-center justify-center gap-2 transition active:scale-95';
+        btnDark.className = uiPrefs.theme === 'dark'
+          ? 'min-h-[52px] p-3 rounded-2xl border-2 border-fuel-500 bg-amber-50 text-petrol-950 font-extrabold text-xs flex items-center justify-center gap-2 transition active:scale-95'
+          : 'min-h-[52px] p-3 rounded-2xl border-2 border-slate-200 bg-slate-50 text-slate-700 font-bold text-xs flex items-center justify-center gap-2 transition active:scale-95';
+      }
+
+      ['normal', 'large', 'xlarge'].forEach(sz => {
+        const el = document.getElementById(`pref-font-${sz}`);
+        if (!el) return;
+        el.className = uiPrefs.fontSize === sz
+          ? 'min-h-[54px] p-2.5 rounded-2xl border-2 border-fuel-500 bg-amber-50 text-petrol-950 font-extrabold flex flex-col items-center justify-center transition active:scale-95'
+          : 'min-h-[54px] p-2.5 rounded-2xl border-2 border-slate-200 bg-slate-50 text-slate-700 font-bold flex flex-col items-center justify-center transition active:scale-95';
+      });
+
+      const headerLabel = document.getElementById('header-auth-label');
+      const guestView = document.getElementById('guest-login-view');
+      const loggedView = document.getElementById('logged-profile-view');
+      const modalTitle = document.getElementById('profile-modal-title');
+
+      if (uiPrefs.loggedIn) {
+        if (headerLabel) headerLabel.textContent = 'Perfil & Tela';
+        if (modalTitle) modalTitle.textContent = 'Meu Perfil & Acessibilidade';
+        if (guestView) guestView.classList.add('hidden');
+        if (loggedView) loggedView.classList.remove('hidden');
+      } else {
+        if (headerLabel) headerLabel.textContent = 'Entrar';
+        if (modalTitle) modalTitle.textContent = 'Entrar no Tanque Cheio BH';
+        if (guestView) guestView.classList.remove('hidden');
+        if (loggedView) loggedView.classList.add('hidden');
+      }
+    }
+
+    function setThemePreference(theme) {
+      uiPrefs.theme = theme;
+      saveUiPreferences();
+      applyUiPreferences();
+      showToast(theme === 'dark' ? 'Modo Escuro (direção noturna) ativado.' : 'Modo Claro ativado.', 'info');
+    }
+
+    function setFontSizePreference(size) {
+      uiPrefs.fontSize = size;
+      saveUiPreferences();
+      applyUiPreferences();
+      const labels = { normal: 'Padrão', large: 'Grande', xlarge: 'Extra Grande' };
+      showToast(`Tamanho da fonte ajustado para ${labels[size]}.`, 'info');
+    }
+
+    function openFilterModal() {
+      document.getElementById('filter-modal').classList.remove('hidden');
+    }
+    function closeFilterModal() {
+      document.getElementById('filter-modal').classList.add('hidden');
+    }
+
+    function openLoginModal() {
+      applyUiPreferences();
+      document.getElementById('login-modal').classList.remove('hidden');
+    }
+    function closeLoginModal() {
+      document.getElementById('login-modal').classList.add('hidden');
+    }
+    function simulateLogin() {
+      uiPrefs.loggedIn = true;
+      saveUiPreferences();
+      applyUiPreferences();
+      showToast('Bem-vindo! Configure abaixo o tema e o tamanho da fonte.', 'success');
+    }
+    function simulateLogout() {
+      uiPrefs.loggedIn = false;
+      saveUiPreferences();
+      applyUiPreferences();
+      closeLoginModal();
+      showToast('Você saiu da conta.', 'info');
+    }
+
+    function showToast(message, type = 'info') {
+      const box = document.getElementById('toast-box');
+      const el = document.createElement('div');
+      const bg = type === 'success' ? 'bg-emerald-900 border-emerald-700 text-white' : 'bg-petrol-900 border-slate-700 text-white';
+      el.className = `${bg} border px-4 py-3 rounded-2xl shadow-xl text-xs font-bold flex items-center gap-2 transition-all duration-300`;
+      el.innerHTML = `<i class="ph-fill ${type === 'success' ? 'ph-check-circle text-emerald-400' : 'ph-info text-fuel-400'} text-base shrink-0"></i><span>${message}</span>`;
+      box.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    // =========================================================================
+    // CHATBOT ASSISTENTE TANQUE CHEIO BH
+    // =========================================================================
+    function openChatDrawer() {
+      document.getElementById('chat-drawer').classList.remove('hidden');
+    }
+    function closeChatDrawer() {
+      document.getElementById('chat-drawer').classList.add('hidden');
+    }
+
+    function askQuickQuestion(text) {
+      document.getElementById('chat-input').value = text;
+      handleChatSubmit(new Event('submit'));
+    }
+
+    function appendChatMessage(text, isUser = false) {
+      const container = document.getElementById('chat-messages');
+      const wrapper = document.createElement('div');
+      if (isUser) {
+        wrapper.className = 'flex justify-end';
+        wrapper.innerHTML = `<div class="bg-petrol-900 text-white rounded-2xl rounded-tr-xs px-3.5 py-2.5 text-xs max-w-[82%] leading-relaxed shadow-2xs">${text}</div>`;
+      } else {
+        wrapper.className = 'flex items-start gap-2.5';
+        wrapper.innerHTML = `
+          <div class="w-7 h-7 rounded-xl bg-petrol-900 text-fuel-400 flex items-center justify-center shrink-0 mt-0.5">
+            <i class="ph-fill ph-gas-pump text-sm"></i>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-2xl rounded-tl-xs p-3 text-xs text-slate-700 max-w-[85%] leading-relaxed shadow-2xs">${text}</div>
+        `;
+      }
+      container.appendChild(wrapper);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function generateAssistantReply(question) {
+      const q = question.toLowerCase();
+      const cheapest = [...stations].sort((a, b) => a.prices.gas - b.prices.gas)[0];
+      const fastest = [...stations].sort((a, b) => b.ratings.agilidade - a.ratings.agilidade)[0];
+
+      if (q.includes('barat') || q.includes('preço') || q.includes('preco') || q.includes('gasolina')) {
+        return `💰 Hoje o menor preço cadastrado em BH está no <strong>${cheapest.name}</strong> (${cheapest.neighborhood}), com Gasolina a <strong>${formatBRL(cheapest.prices.gas)}</strong> e Etanol a <strong>${formatBRL(cheapest.prices.ethanol)}</strong>.`;
+      }
+      if (q.includes('rápid') || q.includes('rapid') || q.includes('fila') || q.includes('agil')) {
+        return `⚡ Para abastecer sem perder tempo, o destaque em agilidade é o <strong>${fastest.name}</strong>, com nota <strong>★ ${fastest.ratings.agilidade.toFixed(1)}</strong> em rapidez na bomba e pagamento.`;
+      }
+      if (q.includes('calibrador') || q.includes('contorno') || q.includes('serviço')) {
+        const cal = stations.filter(s => s.highlights.some(h => h.toLowerCase().includes('calibrador')));
+        const names = cal.slice(0, 2).map(s => `<strong>${s.name}</strong>`).join(' e ');
+        return `🛞 Os motoristas confirmaram calibrador funcionando em ${names || 'postos da Av. do Contorno e Savassi'}.`;
+      }
+      if (q.includes('gps') || q.includes('trava') || q.includes('avaliar')) {
+        return `📍 Nossa <strong>trava de GPS (150m)</strong> garante que apenas quem está fisicamente no posto envie estrelas de Atendimento, Preço, Agilidade e Serviços — dispensando foto de cupom fiscal e evitando avaliações falsas.`;
+      }
+      return `⛽ Encontrei <strong>${stations.length} postos</strong> ativos nos corredores de BH. O destaque geral da semana é o <strong>${fastest.name}</strong> (nota ${getScore(fastest)} no galão). Toque em <strong>Traçar Rota</strong> em qualquer card para abrir o mapa!`;
+    }
+
+    function handleChatSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+
+      appendChatMessage(text, true);
+      input.value = '';
+
+      setTimeout(() => {
+        const reply = generateAssistantReply(text);
+        appendChatMessage(reply, false);
+      }, 350);
+    }
+
+    // Inicialização ao carregar a página
+    window.addEventListener('DOMContentLoaded', () => {
+      loadUiPreferences();
+      renderStationsList();
+    });
+  </script>
+</body>
+</html>
