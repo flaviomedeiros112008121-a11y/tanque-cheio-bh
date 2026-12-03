@@ -3,6 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0D2137">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Tanque Cheio BH">
   <title>Tanque Cheio BH — Postos, Rotas e Avaliações</title>
   
   <!-- Tailwind CSS -->
@@ -220,6 +224,10 @@
           </div>
 
           <div class="flex items-center gap-1.5 shrink-0">
+            <button id="locate-me-btn" onclick="locateUserOnHome()" title="Usar minha localização atual" class="h-10 px-2.5 rounded-xl bg-petrol-800 hover:bg-petrol-800/80 border border-slate-700 text-sky-400 text-xs font-bold flex items-center gap-1 transition active:scale-95">
+              <i class="ph-fill ph-crosshair text-base"></i>
+              <span class="hidden sm:inline">Perto</span>
+            </button>
             <button onclick="openFilterModal()" class="relative h-10 px-3 rounded-xl bg-petrol-800 hover:bg-petrol-800/80 border border-slate-700 text-white text-xs font-bold flex items-center gap-1.5 transition active:scale-95">
               <i class="ph ph-sliders-horizontal text-base text-fuel-400"></i>
               <span>Filtros</span>
@@ -267,6 +275,9 @@
           <button onclick="setRankingTab('destaques', this)" class="rtab-btn active shrink-0 px-3 py-1.5 rounded-xl bg-petrol-900 text-white text-[11px] font-extrabold flex items-center gap-1 transition">
             <span>🏆 Destaques BH</span>
           </button>
+          <button onclick="setRankingTab('proximos', this)" class="rtab-btn shrink-0 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold flex items-center gap-1 transition">
+            <span>📍 Mais Próximos</span>
+          </button>
           <button onclick="setRankingTab('rapidos', this)" class="rtab-btn shrink-0 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold flex items-center gap-1 transition">
             <span>⚡ Mais Rápidos</span>
           </button>
@@ -278,7 +289,7 @@
         <div class="flex items-center justify-between gap-2 text-[11px]">
           <div class="flex items-center gap-1.5 text-slate-600 font-semibold">
             <span id="results-count" class="font-extrabold text-petrol-900">0 postos</span>
-            <span>em Belo Horizonte</span>
+            <span id="location-origin-label">• Ref: Centro BH</span>
           </div>
           <button id="osm-sync-btn" onclick="fetchRealStationsFromOSM()" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-bold flex items-center gap-1 transition active:scale-95">
             <i class="ph-bold ph-arrows-clockwise"></i>
@@ -403,6 +414,26 @@
           <!-- 4 Categorias da Proposta (Atendimento, Preço, Agilidade, Serviços) -->
           <div id="rating-categories-box" class="space-y-2.5">
             <!-- Injetado via JS com botões de estrela grandes (44px+) -->
+          </div>
+
+          <!-- Atualização Colaborativa do Preço na Bomba -->
+          <div class="p-3 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-petrol-900 flex items-center gap-1.5">
+                <i class="ph-fill ph-currency-circle-dollar text-emerald-600 text-base"></i> Atualizar Preço da Bomba (Opcional)
+              </span>
+              <span id="modal-flex-hint" class="text-[10px] font-bold text-emerald-700">Etanol 67%</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Gasolina (R$)</label>
+                <input id="rate-input-gas" type="number" step="0.01" min="1" max="15" oninput="updateModalFlexHint()" class="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs font-extrabold text-slate-900" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Etanol (R$)</label>
+                <input id="rate-input-ethanol" type="number" step="0.01" min="1" max="15" oninput="updateModalFlexHint()" class="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs font-extrabold text-slate-900" />
+              </div>
+            </div>
           </div>
 
           <button id="submit-rating-btn" onclick="submitStationRating()" class="w-full min-h-[50px] py-3.5 px-4 rounded-2xl bg-fuel-500 hover:bg-fuel-600 text-petrol-950 font-black text-xs shadow-lg transition active:scale-95">
@@ -613,12 +644,14 @@
   <!-- ===================================================================== -->
   <script>
     // =========================================================================
-    // BASE DE DADOS INICIAL DOS CORREDORES DE BELO HORIZONTE
+    // BASE DE DADOS INICIAL DOS CORREDORES DE BELO HORIZONTE + PERSISTÊNCIA
     // =========================================================================
+    const STATIONS_STORAGE_KEY = 'tanque_cheio_bh_stations_v2';
     const USER_BH_DEFAULT = { lat: -19.9227, lng: -43.9451 }; // Centro / Praça Sete BH
     let userLocation = { ...USER_BH_DEFAULT };
+    let usingRealLocation = false;
 
-    let stations = [
+    const DEFAULT_STATIONS = [
       {
         id: 'bh-1',
         name: 'Posto Shell Contorno Savassi',
@@ -726,6 +759,28 @@
       }
     ];
 
+    let stations = [];
+
+    function loadStationsData() {
+      try {
+        const saved = localStorage.getItem(STATIONS_STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            stations = parsed;
+            return;
+          }
+        }
+      } catch (e) {}
+      stations = JSON.parse(JSON.stringify(DEFAULT_STATIONS));
+    }
+
+    function saveStationsData() {
+      try {
+        localStorage.setItem(STATIONS_STORAGE_KEY, JSON.stringify(stations));
+      } catch (e) {}
+    }
+
     // Estado ativo da navegação
     let activeCorridor = 'Todos';
     let activeRanking = 'destaques';
@@ -746,6 +801,17 @@
       return val.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     }
 
+    function getFlexVerdict(gasPrice, ethanolPrice) {
+      if (!gasPrice || !ethanolPrice) return { ratio: 70, label: 'Flex OK', ethanolWins: false };
+      const ratio = Math.round((ethanolPrice / gasPrice) * 100);
+      const ethanolWins = ratio <= 70;
+      return {
+        ratio,
+        ethanolWins,
+        label: ethanolWins ? `Etanol ${ratio}% • Compensa!` : `Gasolina Compensa (${ratio}%)`
+      };
+    }
+
     function calcDistanceKm(lat1, lon1, lat2, lon2) {
       const R = 6371;
       const dLat = (lat2 - lat1) * Math.PI / 180;
@@ -754,6 +820,30 @@
                 Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
                 Math.sin(dLon / 2) * Math.sin(dLon / 2);
       return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+    }
+
+    function locateUserOnHome() {
+      if (!navigator.geolocation) {
+        showToast('Seu navegador não suporta geolocalização.', 'info');
+        return;
+      }
+      const btn = document.getElementById('locate-me-btn');
+      btn.innerHTML = `<i class="ph-bold ph-spinner animate-spin text-base"></i>`;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          userLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          usingRealLocation = true;
+          document.getElementById('location-origin-label').textContent = '• GPS Ativo';
+          btn.innerHTML = `<i class="ph-fill ph-crosshair text-base text-emerald-400"></i><span class="hidden sm:inline text-emerald-300">GPS OK</span>`;
+          renderStationsList();
+          showToast('Localização atualizada! Distâncias recalculadas.', 'success');
+        },
+        () => {
+          btn.innerHTML = `<i class="ph-fill ph-crosshair text-base"></i><span class="hidden sm:inline">Perto</span>`;
+          showToast('Não foi possível acessar o GPS. Usando Centro de BH.', 'info');
+        },
+        { enableHighAccuracy: true, timeout: 7000 }
+      );
     }
 
     // Ícone temático de Galão de Combustível (Jerrycan) contendo a nota/número
@@ -879,6 +969,8 @@
         filtered.sort((a, b) => b.ratings.agilidade - a.ratings.agilidade);
       } else if (activeRanking === 'baratos') {
         filtered.sort((a, b) => a.prices.gas - b.prices.gas);
+      } else if (activeRanking === 'proximos') {
+        filtered.sort((a, b) => calcDistanceKm(userLocation.lat, userLocation.lng, a.lat, a.lng) - calcDistanceKm(userLocation.lat, userLocation.lng, b.lat, b.lng));
       } else {
         filtered.sort((a, b) => parseFloat(getScore(b)) - parseFloat(getScore(a)));
       }
@@ -902,6 +994,7 @@
         const distKm = calcDistanceKm(userLocation.lat, userLocation.lng, st.lat, st.lng);
         const estMin = Math.max(2, Math.round(distKm * 2.4));
         const isConfirmed = st.status === 'confirmada';
+        const flex = getFlexVerdict(st.prices.gas, st.prices.ethanol);
 
         return `
           <article class="bg-white rounded-3xl p-4 shadow-xs border border-slate-200/90 space-y-3 transition hover:border-fuel-400">
@@ -913,8 +1006,8 @@
                   <div class="flex items-center gap-1.5 flex-wrap">
                     <span class="px-2 py-0.5 rounded-md bg-petrol-900 text-fuel-400 text-[10px] font-black">#${idx + 1}</span>
                     <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-extrabold">${st.brand}</span>
-                    <span class="text-[10px] font-bold ${isConfirmed ? 'text-emerald-700' : 'text-amber-700'}">
-                      ${isConfirmed ? '● Confirmada' : '≈ Aproximada'}
+                    <span class="px-2 py-0.5 rounded-md ${flex.ethanolWins ? 'bg-emerald-50 text-emerald-700' : 'bg-sky-50 text-sky-700'} text-[10px] font-extrabold">
+                      ${flex.label}
                     </span>
                   </div>
                   <h2 class="text-sm font-black text-slate-900 leading-snug mt-1 truncate">${st.name}</h2>
@@ -984,10 +1077,37 @@
     }
 
     // =========================================================================
-    // TELA DEDICADA DE ROTA (LEAFLET + CARTODB VOYAGER SEM ERRO 403)
+    // TELA DEDICADA DE ROTA (LEAFLET + OSRM RUAS REAIS DE BH)
     // =========================================================================
     let routeMap = null;
     let routeBounds = null;
+
+    async function fetchRealStreetRoute(startLat, startLng, endLat, endLng) {
+      try {
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${startLng},${startLat};${endLng},${endLat}?overview=full&geometries=geojson`;
+        const res = await fetch(osrmUrl);
+        const data = await res.json();
+        if (data && data.code === 'Ok' && data.routes && data.routes.length > 0) {
+          const route = data.routes[0];
+          const latLngs = route.geometry.coordinates.map(coord => [coord[1], coord[0]]);
+          return {
+            points: latLngs,
+            distanceKm: route.distance / 1000,
+            durationMin: Math.max(1, Math.round(route.duration / 60)),
+            isRealStreet: true
+          };
+        }
+      } catch (e) {}
+      const midLat = (startLat + endLat) / 2 + 0.002;
+      const midLng = (startLng + endLng) / 2 - 0.002;
+      const fallbackKm = calcDistanceKm(startLat, startLng, endLat, endLng);
+      return {
+        points: [[startLat, startLng], [midLat, midLng], [endLat, endLng]],
+        distanceKm: fallbackKm,
+        durationMin: Math.max(2, Math.round(fallbackKm * 2.4)),
+        isRealStreet: false
+      };
+    }
 
     function openRouteScreen(stationId) {
       const st = stations.find(s => s.id === stationId);
@@ -999,7 +1119,7 @@
       document.getElementById('route-header-station').textContent = st.name;
       document.getElementById('route-station-name').textContent = st.name;
       document.getElementById('route-station-address').textContent = st.address;
-      document.getElementById('route-distance-pill').textContent = `${distKm.toFixed(1)} km • ~${estMin} min`;
+      document.getElementById('route-distance-pill').textContent = `Calculando ruas...`;
       document.getElementById('route-price-pill').textContent = `Gasolina ${formatBRL(st.prices.gas)}`;
       document.getElementById('route-jerrycan-slot').innerHTML = renderJerrycanBadge(getScore(st), st.status === 'confirmada', 'sm');
 
@@ -1008,7 +1128,7 @@
 
       document.getElementById('route-screen').classList.remove('hidden');
 
-      setTimeout(() => {
+      setTimeout(async () => {
         if (routeMap) {
           routeMap.remove();
           routeMap = null;
@@ -1032,7 +1152,7 @@
         });
         L.marker([userLocation.lat, userLocation.lng], { icon: userIcon })
           .addTo(routeMap)
-          .bindPopup('<strong>Sua localização em BH</strong>');
+          .bindPopup(`<strong>${usingRealLocation ? 'Sua localização GPS' : 'Ponto de Partida (BH)'}</strong>`);
 
         // Marcador Bomba de Combustível do Posto
         const pumpIcon = L.divIcon({
@@ -1046,17 +1166,13 @@
           .bindPopup(`<strong>${st.name}</strong><br>Gasolina: ${formatBRL(st.prices.gas)}`)
           .openPopup();
 
-        // Linha de Rota entre Motorista e Posto
-        const midLat = (userLocation.lat + st.lat) / 2 + 0.0025;
-        const midLng = (userLocation.lng + st.lng) / 2 - 0.0025;
-        const points = [
-          [userLocation.lat, userLocation.lng],
-          [midLat, midLng],
-          [st.lat, st.lng]
-        ];
+        // Rota Real pelas Ruas via OSRM API
+        const streetRoute = await fetchRealStreetRoute(userLocation.lat, userLocation.lng, st.lat, st.lng);
+        document.getElementById('route-distance-pill').textContent =
+          `${streetRoute.distanceKm.toFixed(1)} km • ~${streetRoute.durationMin} min${streetRoute.isRealStreet ? ' (pelas ruas)' : ''}`;
 
-        L.polyline(points, { color: '#0D2137', weight: 7, opacity: 0.35 }).addTo(routeMap);
-        const routeLine = L.polyline(points, {
+        L.polyline(streetRoute.points, { color: '#0D2137', weight: 7, opacity: 0.35 }).addTo(routeMap);
+        const routeLine = L.polyline(streetRoute.points, {
           color: '#EA580C',
           weight: 4,
           className: 'animated-route-line'
@@ -1117,7 +1233,8 @@
             }
           });
           renderStationsList();
-          showToast(`${added} postos reais de BH sincronizados via OpenStreetMap!`, 'success');
+          saveStationsData();
+          showToast(`${added} postos reais de BH sincronizados e salvos!`, 'success');
         } else {
           showToast('Catálogo de BH já está atualizado.', 'info');
         }
@@ -1151,9 +1268,23 @@
       draftStars = { atendimento: 5, preco: 5, agilidade: 5, servicos: 5 };
       document.getElementById('rate-modal-title').textContent = st.name;
 
+      document.getElementById('rate-input-gas').value = st.prices.gas.toFixed(2);
+      document.getElementById('rate-input-ethanol').value = st.prices.ethanol.toFixed(2);
+      updateModalFlexHint();
+
       setGpsSimulation(true);
       renderStarControls();
       document.getElementById('rating-modal').classList.remove('hidden');
+    }
+
+    function updateModalFlexHint() {
+      const g = parseFloat(document.getElementById('rate-input-gas').value);
+      const e = parseFloat(document.getElementById('rate-input-ethanol').value);
+      const hint = document.getElementById('modal-flex-hint');
+      if (hint && g > 0 && e > 0) {
+        const flex = getFlexVerdict(g, e);
+        hint.textContent = flex.label;
+      }
     }
 
     function closeRatingModal() {
@@ -1257,9 +1388,15 @@
       st.ratings.servicos = ((st.ratings.servicos * n) + draftStars.servicos) / (n + 1);
       st.reviewsCount = n + 1;
 
+      const newGas = parseFloat(document.getElementById('rate-input-gas').value);
+      const newEthanol = parseFloat(document.getElementById('rate-input-ethanol').value);
+      if (!isNaN(newGas) && newGas > 1) st.prices.gas = +newGas.toFixed(2);
+      if (!isNaN(newEthanol) && newEthanol > 1) st.prices.ethanol = +newEthanol.toFixed(2);
+
+      saveStationsData();
       closeRatingModal();
       renderStationsList();
-      showToast(`Avaliação registrada! Galão atualizado para ${getScore(st)}.`, 'success');
+      showToast(`Avaliação e preços salvos! Galão atualizado para ${getScore(st)}.`, 'success');
     }
 
     // =========================================================================
@@ -1467,6 +1604,7 @@
 
     // Inicialização ao carregar a página
     window.addEventListener('DOMContentLoaded', () => {
+      loadStationsData();
       loadUiPreferences();
       renderStationsList();
     });
